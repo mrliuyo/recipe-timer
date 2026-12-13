@@ -1,0 +1,189 @@
+:root {
+  --bg: #fbf6ef;
+  --surface: #ffffff;
+  --ink: #2b2420;
+  --ink2: #6b5f57;
+  --line: #eadfd2;
+  --accent: #c8553d;
+  --accent-ink: #ffffff;
+  --accent-soft: #f8e3dc;
+  --gold: #e9a23b;
+  --ok: #3f8f5a;
+  --ok-soft: #e3f1e7;
+  --warn-soft: #fdf0d9;
+  --radius: 14px;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1d1916;
+    --surface: #27221e;
+    --ink: #f3ebe3;
+    --ink2: #b9aca1;
+    --line: #3b332d;
+    --accent: #e0745c;
+    --accent-ink: #1d1916;
+    --accent-soft: #3d2a24;
+    --ok: #6cc48a;
+    --ok-soft: #22332a;
+    --warn-soft: #3a2f1c;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.65 system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+.wrap { max-width: 720px; margin: 0 auto; padding: 16px 16px 48px; }
+
+/* 上方列 */
+.bar {
+  position: sticky; top: 0; z-index: 10;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+  padding-top: env(safe-area-inset-top);
+}
+.bar-in { max-width: 720px; margin: 0 auto; padding: 10px 16px; display: flex; gap: 12px; align-items: center; }
+.brand { margin: 0; font-size: 1rem; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-left: auto; }
+.chip {
+  display: inline-flex; gap: 6px; align-items: baseline;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  border-radius: 999px; padding: 4px 12px; font: inherit; font-size: .85rem; cursor: pointer; white-space: nowrap;
+}
+.chip-time { font-variant-numeric: tabular-nums; font-weight: 700; }
+.chip.running { border-color: var(--accent); }
+.chip.running .chip-time { color: var(--accent); }
+.chip.paused { opacity: .75; }
+.chip.finished { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+/* 食譜切換 */
+.recipes { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 12px; scrollbar-width: none; }
+.recipes a {
+  padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line);
+  color: var(--ink2); text-decoration: none; white-space: nowrap; background: var(--surface);
+}
+.recipes a.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+/* 標題 */
+.hero { padding: 8px 0 4px; }
+.kicker { margin: 0; color: var(--accent); font-weight: 600; font-size: .9rem; }
+.title { margin: 2px 0 6px; font-size: 1.75rem; line-height: 1.3; }
+.intro { margin: 0 0 10px; color: var(--ink2); }
+.meta { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0 0 16px; }
+.meta li { background: var(--accent-soft); border-radius: 999px; padding: 2px 10px; font-size: .85rem; }
+
+/* 區塊 */
+.panel {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 4px 16px; margin-bottom: 16px;
+}
+.panel summary { cursor: pointer; font-weight: 700; padding: 10px 0; }
+.ingredients, .notes { margin: 0 0 12px; }
+.ingredients { list-style: none; padding: 0; }
+.ingredients li { border-top: 1px dashed var(--line); }
+.ingredients label { display: flex; gap: 10px; align-items: center; padding: 8px 0; cursor: pointer; }
+.ingredients input { width: 20px; height: 20px; accent-color: var(--ok); flex: none; }
+.ing-name { flex: 1; }
+.ing-name small { color: var(--ink2); }
+.ing-amt { font-weight: 600; white-space: nowrap; }
+.ingredients input:checked ~ span { text-decoration: line-through; color: var(--ink2); }
+.notes { padding-left: 20px; color: var(--ink2); }
+
+/* 步驟 */
+.sec-title { margin: 8px 0 10px; font-size: 1.1rem; }
+.step-list { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 12px; }
+.step {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px 16px; scroll-margin-top: 80px; transition: border-color .2s, box-shadow .2s, opacity .2s;
+}
+.step.is-current { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.step.is-done { opacity: .6; }
+.step.is-done .num { background: var(--ok); }
+.step[data-status="finished"] { opacity: 1; }
+
+.step-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.num {
+  width: 28px; height: 28px; border-radius: 50%; flex: none;
+  display: grid; place-items: center;
+  background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: .9rem;
+}
+.step-title { margin: 0; font-size: 1.1rem; flex: 1; }
+.dur { font-size: .85rem; color: var(--accent); font-weight: 600; background: var(--accent-soft); padding: 2px 10px; border-radius: 999px; }
+.step-text { margin: 8px 0; }
+.tip { margin: 6px 0; padding: 6px 10px; border-radius: 8px; font-size: .92rem; }
+.tip.warn { background: var(--warn-soft); }
+.tip.warn::before { content: "⚠ "; }
+.tip.check { background: var(--ok-soft); }
+.tip.check::before { content: "🌡 "; }
+
+/* 計時器 */
+.timer { margin: 10px 0 6px; }
+.digits {
+  font-size: 2.8rem; font-weight: 700; line-height: 1.1; letter-spacing: .02em;
+  font-variant-numeric: tabular-nums; text-align: center; padding: 4px 0 8px;
+}
+.step[data-status="running"] .digits { color: var(--accent); }
+.step[data-status="finished"] .digits { color: var(--accent); animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+.track { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; }
+.fill { height: 100%; width: 0; background: var(--accent); transition: width .25s linear; }
+.step[data-status="finished"] .fill { background: var(--ok); }
+.cue { margin: 0 0 8px; text-align: center; font-size: .92rem; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.cue[hidden] { display: none; }
+.step[data-status="running"] .cue { color: var(--ink); font-weight: 600; }
+.step.cue-hit { animation: cuehit 1.2s ease-out 2; }
+@keyframes cuehit { 0% { box-shadow: 0 0 0 6px var(--gold); } 100% { box-shadow: 0 0 0 3px var(--accent-soft); } }
+.opt { margin-left: 8px; font-size: .75rem; font-weight: 600; color: var(--ink2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; vertical-align: middle; }
+
+/* 途中提醒的浮動訊息 */
+.toast {
+  position: fixed; left: 50%; top: calc(64px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 40;
+  background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 999px;
+  font-weight: 700; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); max-width: calc(100% - 32px); text-align: center;
+}
+.toast[hidden] { display: none; }
+.btns { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; margin-top: 12px; }
+
+/* 按鈕 */
+.btn {
+  font: inherit; font-weight: 600; border-radius: 10px; padding: 10px 12px; min-height: 44px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer;
+  touch-action: manipulation;
+}
+.btn:hover { border-color: var(--accent); }
+.btn:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.ghost { background: transparent; }
+.btn.big { width: 100%; font-size: 1.15rem; padding: 14px; }
+.done-btn { width: 100%; margin-top: 8px; color: var(--ink2); }
+.done-btn[aria-pressed="true"] { background: var(--ok-soft); color: var(--ok); border-color: var(--ok); }
+
+.foot { text-align: center; margin-top: 8px; }
+
+/* 時間到 */
+.alarm {
+  position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px;
+  background: rgba(20, 14, 10, .55);
+}
+.alarm[hidden] { display: none; }
+.alarm-card {
+  width: min(420px, 100%); background: var(--surface); border-radius: 20px; padding: 24px;
+  text-align: center; box-shadow: 0 20px 50px rgba(0, 0, 0, .3); animation: pop .25s ease-out;
+}
+.alarm-kicker { margin: 0; color: var(--accent); font-weight: 700; }
+.alarm-card h2 { margin: 6px 0 4px; font-size: 1.5rem; }
+.alarm-card p#alarmNext { margin: 0 0 18px; color: var(--ink2); }
+@keyframes pop { from { transform: scale(.9); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}

@@ -4,6 +4,8 @@
 
 純 HTML + CSS + JavaScript，不用安裝、不用建置。
 
+**線上版：https://mrliuyo.github.io/recipe-timer/**（push 到 `main` 後約 1 分鐘自動更新）
+
 ## 功能
 
 - 首頁是食譜列表，點進去看材料和步驟（網址 `#食譜id`，可以直接分享某一道）
@@ -60,9 +62,9 @@ recipes.js   食譜資料（新增食譜只要改這個檔案）
 
 直接用瀏覽器打開 `index.html` 就能用。
 
-## 部署到 GitHub Pages
+## 部署
 
-Repo 的 Settings → Pages → Source 選 `Deploy from a branch`，分支選 `main`、資料夾選 `/ (root)`。
+已開 GitHub Pages：從 `main` 分支根目錄部署。push 之後自動更新，不用另外操作。
 
 ## 已知限制
 

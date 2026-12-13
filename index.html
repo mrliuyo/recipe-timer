@@ -11,7 +11,7 @@
 <body>
   <header class="bar">
     <div class="bar-in">
-      <h1 class="brand">食譜計時器</h1>
+      <h1 class="brand"><a href="#">食譜計時器</a></h1>
       <div class="chips" id="chips" aria-label="進行中的計時" aria-live="off"></div>
     </div>
   </header>
@@ -22,7 +22,7 @@
 
   <div class="alarm" id="alarm" role="alertdialog" aria-modal="true" aria-labelledby="alarmTitle" aria-describedby="alarmNext" hidden>
     <div class="alarm-card">
-      <p class="alarm-kicker">⏰ 時間到</p>
+      <p class="alarm-kicker" id="alarmKicker">⏰ 時間到</p>
       <h2 id="alarmTitle"></h2>
       <p id="alarmNext"></p>
       <button id="alarmOk" class="btn primary big" type="button">知道了</button>

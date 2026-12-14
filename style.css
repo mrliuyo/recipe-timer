@@ -78,6 +78,9 @@ body {
 .voice-btn:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 .voice-btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .voice-btn:disabled { opacity: .45; cursor: not-allowed; }
+.voice-btn[hidden] { display: none; }
+.update-btn { background: var(--gold); border-color: var(--gold); color: #2b2420; }
+.ver { margin: 24px 0 0; text-align: center; font-size: .8rem; color: var(--ink2); }
 
 .voicebar {
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 30;

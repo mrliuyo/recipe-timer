@@ -111,7 +111,17 @@ recipes.js   食譜資料（新增食譜只要改這個檔案）
 
 ## 部署
 
-已開 GitHub Pages：從 `main` 分支根目錄部署。push 之後自動更新，不用另外操作。
+已開 GitHub Pages：從 `main` 分支根目錄部署。
+
+**每次推新版前先跑：**
+
+```
+node tools/bump-version.js
+```
+
+它會把新的版本號寫進 `version.txt`、`app.js`、`index.html`。GitHub Pages 會讓瀏覽器暫存約 10 分鐘，
+所以網頁打開時（和切回來時）會檢查 `version.txt`，發現新版就自動重新載入；
+正在計時或語音開著時不打斷，只在上方顯示黃色「更新」按鈕。目前版本顯示在列表頁最下方。
 
 ## 已知限制
 

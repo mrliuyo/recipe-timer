@@ -1,6 +1,8 @@
 (() => {
   'use strict';
 
+  // 版本號：用 node tools/bump-version.js 更新，要和 version.txt 一致
+  const APP_VERSION = '20261214-2252';
   const RECIPES = window.RECIPES || [];
   const byId = Object.fromEntries(RECIPES.map((r) => [r.id, r]));
 
@@ -216,6 +218,7 @@
       grid.append(li);
     });
     app.append(grid);
+    app.append(el('p', 'ver', `版本 ${APP_VERSION}`));
     updateList();
   }
 
@@ -1167,6 +1170,60 @@
   bigBtn.addEventListener('click', () => setBig(!bigOn));
   window.addEventListener('resize', () => updateBig());
 
+  // ---------- 自動更新 ----------
+  // GitHub Pages 會讓瀏覽器暫存網頁約 10 分鐘（Safari 有時更久），推了新版手機還在跑舊版。
+  // 所以打開時和回到頁面時去看 version.txt（不走暫存），版本不同就換新版：
+  // - 沒在計時、語音沒開 → 直接重新載入（計時狀態存在 localStorage，不會掉）
+  // - 正在計時或語音開著 → 只顯示「更新」按鈕，不打斷（重新載入後要再點一次才有聲音／語音）
+  const updateBtn = document.getElementById('updateBtn');
+  let latestVersion = '';
+  let lastCheck = 0;
+
+  function loadVersion(v) {
+    try {
+      sessionStorage.setItem('recipe-timer:reloaded-for', v);
+    } catch (e) {
+      /* 忽略 */
+    }
+    // 換一個網址（?v=新版本）讓瀏覽器一定去抓新的 index.html
+    location.replace(`${location.pathname}?v=${encodeURIComponent(v)}${location.hash}`);
+  }
+
+  async function checkUpdate() {
+    if (APP_VERSION === 'dev' || location.protocol === 'file:') return;
+    const now = Date.now();
+    if (now - lastCheck < 60 * 1000) return;
+    lastCheck = now;
+    let v = '';
+    try {
+      const res = await fetch(`version.txt?t=${now}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      v = (await res.text()).trim();
+    } catch (e) {
+      return; // 沒網路就算了
+    }
+    if (!v || v === APP_VERSION) return;
+    latestVersion = v;
+    let tried = '';
+    try {
+      tried = sessionStorage.getItem('recipe-timer:reloaded-for') || '';
+    } catch (e) {
+      tried = '';
+    }
+    const busy = voiceOn || RECIPES.some((r) => S(r).steps.some((s) => s.status === 'running'));
+    // 已經為這個版本重新載入過還是舊的（伺服器還沒更新完）→ 不要一直重載，改顯示按鈕
+    if (!busy && tried !== v) return loadVersion(v);
+    updateBtn.hidden = false;
+  }
+
+  updateBtn.addEventListener('click', () => {
+    if (latestVersion) loadVersion(latestVersion);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkUpdate();
+  });
+  setInterval(checkUpdate, 5 * 60 * 1000);
+
   // ---------- 啟動 ----------
   RECIPES.forEach(S); // 先把每道菜的狀態讀進來，關頁期間到時的計時會在第一次 tick 時響
   window.addEventListener('hashchange', route);
@@ -1174,4 +1231,5 @@
   tick();
   syncWakeLock();
   setInterval(tick, 250);
+  checkUpdate();
 })();

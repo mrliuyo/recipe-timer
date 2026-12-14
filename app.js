@@ -653,7 +653,8 @@
   });
 
   // ---------- 語音控制 ----------
-  // 先說喚醒詞「hi mr1」，8 秒內說指令；也可以一口氣說「hi mr one 開啟時間」。
+  // 明確的指令（我要煮編號 0、步驟一完成、開啟時間…）直接說就執行；
+  // 短指令（下一步、繼續、停）要先說喚醒詞「嘿大福」或「hi mr1」，8 秒內說指令，也可以一口氣說。
   // 用瀏覽器內建的語音辨識（Chrome / Safari），聲音會送到 Google / Apple 伺服器辨識。
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const voiceBtn = document.getElementById('voiceBtn');
@@ -669,7 +670,11 @@
 
   // ⚠ 「hi mr1」會被辨識成各種樣子：Hi MR1、hi mr one、嗨 MR 一、嘿 mister 1、Hi Mr.1…
   // 所以喚醒詞用寬鬆比對；「1」可省略，避免後半被聽漏就整句失效。
-  const WAKE = /(?:hi|hey|high|嗨|嘿|海|黑|害)\s*[,，、.。!！]?\s*(?:m\s*\.?\s*r|mister|密斯特|密司特|蜜絲特)\s*\.?\s*(?:1|one|won|wan|一|萬|王|玩|旺)?/i;
+  const WAKE_EN = /(?:hi|hey|high|嗨|嘿|海|黑|害)\s*[,，、.。!！]?\s*(?:m\s*\.?\s*r|mister|密斯特|密司特|蜜絲特)\s*\.?\s*(?:1|one|won|wan|一|萬|王|玩|旺)?/i;
+  // ⚠ iPhone 用中文辨識時常把英文的「hi mr1」整段丟掉，所以另外接受中文喚醒詞「嘿大福」
+  // （大福常被聽成大夫、大幅、達福；只說「大福」也算）
+  const WAKE_ZH = /(?:嘿|黑|嗨|hey|hi|欸|誒|喂)\s*[,，、]?\s*(?:大福|大夫|大幅|達福|大富)|大福/i;
+  const WAKE = new RegExp(`${WAKE_EN.source}|${WAKE_ZH.source}`, 'i');
   const AWAKE_MS = 8000;
 
   // 數字：辨識結果可能是「0」「零」「十二」「1」「一」，都轉成數字
@@ -687,25 +692,28 @@
   const RE_RECIPE = new RegExp(`(?:編號|邊號|變號|編好|號碼)(${NUM})|(?:煮|做|打開|開)(?:第)?(${NUM})號`);
   const RE_STEP_DONE = new RegExp(`(?:步驟|步奏|部驟|步走|第)(${NUM})(?:步|個步驟)?(?:已經|已)?(?:完成|做完|好了|ok)|(?:完成|做完)(?:步驟|步奏|第)(${NUM})`, 'i');
 
+  // strong：句子夠特定，平常聊天幾乎不會說到 → 不用喚醒詞也直接執行
+  // 其他（下一步、繼續、停…）太短、容易誤觸 → 還是要先說喚醒詞
   function parseCommand(s) {
     s = s.replace(/[\s,，、.。!！?？]/g, '');
     if (!s) return null;
-    if (/知道了|關鈴|關掉鈴|停止鈴|鈴聲/.test(s)) return { type: 'ack' };
+    // 「知道了」平常很常說，只有正在響鈴時才免喚醒詞
+    if (/知道了|關鈴|關掉鈴|停止鈴|鈴聲/.test(s)) return { type: 'ack', strong: !alarmEl.hidden };
     let m = s.match(RE_RECIPE);
-    if (m) return { type: 'open', n: toNum(m[1] || m[2]) };
-    if (/(回|返回|回到).*(列表|首頁|食譜)|全部食譜/.test(s)) return { type: 'list' };
+    if (m) return { type: 'open', n: toNum(m[1] || m[2]), strong: true };
+    if (/(回|返回|回到).*(列表|首頁|食譜)|全部食譜/.test(s)) return { type: 'list', strong: /回到列表|回到首頁|返回列表|全部食譜/.test(s) };
     m = s.match(RE_STEP_DONE);
-    if (m) return { type: 'done', n: toNum(m[1] || m[2]) };
+    if (m) return { type: 'done', n: toNum(m[1] || m[2]), strong: true };
     // 直接說菜名：「我要煮冷凍牛排」
     if (/煮|做|打開|開/.test(s)) {
       const r = RECIPES.find((x) => s.includes(x.title.replace(/\s/g, '')));
-      if (r) return { type: 'open', n: RECIPES.indexOf(r) };
+      if (r) return { type: 'open', n: RECIPES.indexOf(r), strong: true };
     }
-    if (/(加|多)(一|1)分/.test(s)) return { type: 'plus' };
-    if (/下一步|完成|做好了/.test(s)) return { type: 'next' };
-    if (/繼續/.test(s)) return { type: 'resume' };
-    if (/開啟|開始|啟動|打開|開計時|開時間/.test(s)) return { type: 'start' };
-    if (/關閉|暫停|停止|關掉|停/.test(s)) return { type: 'stop' };
+    if (/(加|多)(一|1)分/.test(s)) return { type: 'plus', strong: /(加|多)(一|1)分鐘/.test(s) };
+    if (/下一步|完成|做好了/.test(s)) return { type: 'next', strong: false };
+    if (/繼續/.test(s)) return { type: 'resume', strong: /繼續(計時|時間)/.test(s) };
+    if (/開啟|開始|啟動|打開|開計時|開時間/.test(s)) return { type: 'start', strong: /(開啟|開始|啟動|打開)(時間|計時)/.test(s) };
+    if (/關閉|暫停|停止|關掉|停/.test(s)) return { type: 'stop', strong: /(關閉|暫停|停止|關掉)(時間|計時)/.test(s) };
     return null;
   }
 
@@ -748,7 +756,7 @@
   function setVoiceState(state, text) {
     voiceBar.dataset.state = state;
     voiceStateEl.textContent =
-      text || { listening: '聆聽中・先說「hi mr1」', awake: '我在聽，請說指令…', paused: '暫停聆聽（回到這個頁面會繼續）' }[state] || '';
+      text || { listening: '聆聽中・直接說指令', awake: '我在聽，請說指令…', paused: '暫停聆聽（回到這個頁面會繼續）' }[state] || '';
   }
 
   const confirmTone = () => tone([1175, 1568], 0.1, 0.1, 'sine', 0.25);
@@ -869,8 +877,14 @@
       awakeUntil = now + AWAKE_MS;
       rest = text.slice(m.index + m[0].length);
     }
-    if (now > awakeUntil) return; // 沒先喊喚醒詞：不理，避免聊天或電視聲誤觸
     const cmd = parseCommand(rest);
+    if (now > awakeUntil) {
+      // 沒喊喚醒詞：只有夠特定的指令才執行，其他不理，避免聊天或電視聲誤觸
+      if (!cmd || !cmd.strong) {
+        if (cmd) voiceHeard.textContent = `聽到：${text}（這句要先說「嘿大福」）`;
+        return;
+      }
+    }
     if (!cmd) {
       if (m && !rest.replace(/[\s,，、.。!！]/g, '')) {
         chime();

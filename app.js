@@ -161,6 +161,7 @@
     }
     if (!current) updateList();
     updateChrome();
+    updateBig();
     syncWakeLock();
   }
 
@@ -171,6 +172,7 @@
     if (current) renderRecipe();
     else renderList();
     updateChrome();
+    updateBig();
     if (pendingScroll != null && current) {
       const target = ui[pendingScroll] && ui[pendingScroll].card;
       pendingScroll = null;
@@ -475,6 +477,7 @@
     });
     if (!current) updateList(now);
     updateChrome(now);
+    updateBig(now);
   }
 
   // 途中提醒：跨過一個或多個提醒點時只響一次，顯示最新那一個
@@ -587,6 +590,7 @@
   }
 
   function ackAlarm() {
+    bigLast = Date.now(); // 關鈴那一下的手肘不要又點到底下的大按鈕
     const item = alarmQueue.shift();
     stopRing();
     if (alarmQueue.length) showAlarm();
@@ -607,6 +611,10 @@
   }
 
   alarmOk.addEventListener('click', ackAlarm);
+  // 時間到的畫面點任何地方都算「知道了」（手髒時用手肘點）
+  alarmEl.addEventListener('click', (e) => {
+    if (!e.target.closest('#alarmOk')) ackAlarm();
+  });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !alarmEl.hidden) ackAlarm();
   });
@@ -973,6 +981,136 @@
 
   // 給測試用：在主控台輸入 recipeTimerVoice.hear('hi mr one 開啟時間') 模擬說話
   window.recipeTimerVoice = { hear: handleSpeech };
+
+  // ---------- 大按鈕模式 ----------
+  // 廚房太吵、語音聽不懂時的備案：整個畫面分兩大塊，用手肘或指節點也點得到。
+  const bigBtn = document.getElementById('bigBtn');
+  const bigEl = document.getElementById('big');
+  const barEl = document.querySelector('.bar');
+  const $big = (id) => document.getElementById(id);
+  const bigNext = $big('bigNext');
+  const bigTimer = $big('bigTimer');
+  let bigOn = false;
+  try {
+    bigOn = localStorage.getItem('recipe-timer:big') === '1';
+  } catch (e) {
+    bigOn = false;
+  }
+  let bigLast = 0; // 上次點擊時間：700ms 內的第二下不算，避免手肘連點
+
+  const setText = (id, s) => {
+    const n = $big(id);
+    if (n.textContent !== s) n.textContent = s;
+  };
+
+  function setBig(on) {
+    bigOn = on;
+    try {
+      localStorage.setItem('recipe-timer:big', on ? '1' : '0');
+    } catch (e) {
+      /* 忽略 */
+    }
+    if (on && !current) toast('打開一道食譜就會顯示大按鈕');
+    updateBig();
+  }
+
+  function updateBig(now = Date.now()) {
+    bigBtn.setAttribute('aria-pressed', String(bigOn));
+    const show = bigOn && !!current;
+    if (bigEl.hidden === show) bigEl.hidden = !show;
+    document.body.classList.toggle('big-on', show);
+    if (!show) return;
+    bigEl.style.top = barEl.offsetHeight + 'px';
+
+    const r = current;
+    const st = S(r).steps;
+    const i = st.findIndex((s) => !s.done);
+    setText('bigTitle', `編號 ${RECIPES.indexOf(r)}・${r.title}`);
+
+    const others = [];
+    RECIPES.forEach((rr) =>
+      S(rr).steps.forEach((t, k) => {
+        if ((t.status === 'running' || t.status === 'paused') && !(rr === r && k === i)) {
+          others.push(`${rr === r ? '' : rr.title + '・'}${rr.steps[k].title} ${fmt(remaining(t, now))}`);
+        }
+      })
+    );
+    setText('bigOthers', others.length ? '⏱ ' + others.join('、') : '');
+
+    if (i === -1) {
+      setText('bigStepNo', '全部完成');
+      setText('bigStepTitle', '可以開動了！');
+      setText('bigStepText', '');
+      setText('bigNextLabel', '點這裡回到食譜列表');
+      bigTimer.disabled = true;
+      bigTimer.dataset.status = 'idle';
+      setText('bigDigits', '');
+      setText('bigCue', '');
+      setText('bigTimerLabel', '');
+      return;
+    }
+
+    const step = r.steps[i];
+    const t = st[i];
+    setText('bigStepNo', `步驟 ${i + 1} / ${r.steps.length}${step.optional ? '・可省略' : ''}`);
+    setText('bigStepTitle', step.title);
+    setText('bigStepText', [step.text, step.warn && '⚠ ' + step.warn, step.check && '熟度：' + step.check].filter(Boolean).join('\n'));
+    setText('bigNextLabel', '點上半部：✓ 完成，下一步');
+
+    if (step.seconds) {
+      bigTimer.disabled = false;
+      bigTimer.dataset.status = t.status;
+      setText('bigDigits', t.status === 'finished' ? '時間到' : fmt(remaining(t, now)));
+      setText('bigCue', (ui[i] && ui[i].cueEl && !ui[i].cueEl.hidden && ui[i].cueEl.textContent) || (step.range ? `原食譜：${step.range}` : ''));
+      setText('bigTimerLabel', { idle: '點下半部：▶ 開始計時', running: '點下半部：⏸ 暫停', paused: '點下半部：▶ 繼續', finished: '點下半部：▶ 再計一次' }[t.status]);
+    } else {
+      bigTimer.disabled = true;
+      bigTimer.dataset.status = 'idle';
+      setText('bigDigits', '');
+      setText('bigCue', '');
+      setText('bigTimerLabel', '這一步不用計時');
+    }
+  }
+
+  function bigTap(zone, fn) {
+    const now = Date.now();
+    if (now - bigLast < 700) return;
+    bigLast = now;
+    unlockAudio();
+    fn();
+    zone.classList.remove('flash');
+    void zone.offsetWidth;
+    zone.classList.add('flash');
+  }
+
+  bigNext.addEventListener('click', () =>
+    bigTap(bigNext, () => {
+      const r = current;
+      if (!r) return;
+      const i = S(r).steps.findIndex((s) => !s.done);
+      if (i === -1) {
+        location.hash = '';
+        return;
+      }
+      toast(completeAndNext(r, i));
+      confirmTone();
+    })
+  );
+
+  bigTimer.addEventListener('click', () =>
+    bigTap(bigTimer, () => {
+      const r = current;
+      if (!r) return;
+      const i = S(r).steps.findIndex((s) => !s.done);
+      if (i === -1 || !r.steps[i].seconds) return;
+      if (S(r).steps[i].status === 'running') pause(r, i);
+      else start(r, i);
+      confirmTone();
+    })
+  );
+
+  bigBtn.addEventListener('click', () => setBig(!bigOn));
+  window.addEventListener('resize', () => updateBig());
 
   // ---------- 啟動 ----------
   RECIPES.forEach(S); // 先把每道菜的狀態讀進來，關頁期間到時的計時會在第一次 tick 時響

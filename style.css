@@ -97,6 +97,44 @@ body {
 @keyframes pulse { 50% { opacity: .35; } }
 body.voice-on .wrap { padding-bottom: 150px; }
 
+/* 大按鈕模式 */
+.bigmode {
+  position: fixed; left: 0; right: 0; bottom: 0; top: 57px; z-index: 20;
+  display: grid; grid-template-rows: auto minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px;
+  padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+.bigmode[hidden] { display: none; }
+body.big-on { overflow: hidden; }
+body.voice-on .bigmode { padding-bottom: calc(118px + env(safe-area-inset-bottom)); }
+.big-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: .9rem; color: var(--ink2); font-weight: 600; }
+#bigOthers { color: var(--accent); font-variant-numeric: tabular-nums; }
+.big-zone {
+  min-height: 0; overflow: hidden; border-radius: 22px; padding: 16px 18px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  font: inherit; text-align: center; cursor: pointer; touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+}
+.big-zone:focus-visible { outline: 4px solid var(--gold); outline-offset: 2px; }
+.big-next { background: var(--ok-soft); color: var(--ink); border: 3px solid var(--ok); }
+.big-timer { background: var(--accent); color: var(--accent-ink); border: 3px solid var(--accent); }
+.big-timer[data-status="running"] { background: var(--surface); color: var(--accent); }
+.big-timer:disabled { background: var(--surface); color: var(--ink2); border: 3px dashed var(--line); cursor: default; }
+.bz-kicker { font-size: .95rem; font-weight: 700; color: var(--ok); }
+.bz-title { font-size: clamp(1.5rem, 7vw, 2.2rem); font-weight: 800; line-height: 1.2; }
+.bz-text {
+  font-size: 1rem; line-height: 1.55; color: var(--ink2); max-width: 36em; white-space: pre-line;
+  display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden;
+}
+.bz-action { font-size: 1.05rem; font-weight: 800; margin-top: 4px; }
+.big-next .bz-action { color: var(--ok); }
+.bz-digits { font-size: clamp(3.5rem, 19vw, 7rem); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.bz-digits:empty, .bz-cue:empty { display: none; }
+.bz-cue { font-size: .95rem; font-weight: 600; opacity: .9; }
+.big-zone.flash { animation: zoneflash .45s ease-out; }
+@keyframes zoneflash { 0% { filter: brightness(1.5); transform: scale(.98); } 100% { filter: none; transform: none; } }
+.alarm { cursor: pointer; }
+
 /* 列表頁 */
 .recipe-grid { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 @media (min-width: 640px) { .recipe-grid { grid-template-columns: 1fr 1fr; } }
@@ -238,7 +276,8 @@ body.voice-on .wrap { padding-bottom: 150px; }
 .alarm-kicker { margin: 0; color: var(--accent); font-weight: 700; }
 .alarm-card h2 { margin: 6px 0 4px; font-size: 1.5rem; }
 .alarm-card p#alarmNext { margin: 0 0 18px; color: var(--ink2); }
-@keyframes pop { from { transform: scale(.9); opacity: 0; } }
+/* 只縮放、不從透明開始：萬一動畫沒跑（頁面在背景時），卡片也一定看得到 */
+@keyframes pop { from { transform: scale(.94); } }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }

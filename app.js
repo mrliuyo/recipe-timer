@@ -192,11 +192,15 @@
     app.append(hero);
 
     const grid = el('ul', 'recipe-grid');
-    RECIPES.forEach((r) => {
+    RECIPES.forEach((r, idx) => {
       const li = el('li');
       const a = el('a', 'rcard');
       a.href = '#' + encodeURIComponent(r.id);
-      if (r.tag) a.append(el('p', 'kicker', r.tag));
+      // 編號 = 在 recipes.js 裡的順序（從 0 開始），語音說「我要煮編號 0」用
+      const top = el('div', 'rcard-top');
+      top.append(el('span', 'rnum', `編號 ${idx}`));
+      if (r.tag) top.append(el('span', 'kicker', r.tag));
+      a.append(top);
       a.append(el('h3', 'rcard-title', r.title));
       if (r.intro) a.append(el('p', 'rcard-intro', r.intro));
       const meta = el('ul', 'meta');
@@ -253,7 +257,10 @@
 
     // 標題
     const hero = el('section', 'hero');
-    if (r.tag) hero.append(el('p', 'kicker', r.tag));
+    const top = el('div', 'rcard-top');
+    top.append(el('span', 'rnum', `編號 ${RECIPES.indexOf(r)}`));
+    if (r.tag) top.append(el('span', 'kicker', r.tag));
+    hero.append(top);
     hero.append(el('h2', 'title', r.title));
     if (r.intro) hero.append(el('p', 'intro', r.intro));
     const timed = r.steps.filter((s) => s.seconds);
@@ -657,16 +664,77 @@
   const WAKE = /(?:hi|hey|high|嗨|嘿|海|黑|害)\s*[,，、.。!！]?\s*(?:m\s*\.?\s*r|mister|密斯特|密司特|蜜絲特)\s*\.?\s*(?:1|one|won|wan|一|萬|王|玩|旺)?/i;
   const AWAKE_MS = 8000;
 
+  // 數字：辨識結果可能是「0」「零」「十二」「1」「一」，都轉成數字
+  const NUM = '\\d+|[零〇一二兩三四五六七八九十]+';
+  const CN = { 零: 0, 〇: 0, 一: 1, 二: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  function toNum(s) {
+    if (/^\d+$/.test(s)) return Number(s);
+    if (s.length === 1 && s in CN) return CN[s];
+    const m = s.match(/^([一二兩三四五六七八九])?十([一二三四五六七八九])?$/);
+    if (m) return (m[1] ? CN[m[1]] : 1) * 10 + (m[2] ? CN[m[2]] : 0);
+    return NaN;
+  }
+
+  // ⚠ 「編號」常被聽成「邊號」「變號」，「步驟」常被聽成「步奏」「部驟」，所以一起比對
+  const RE_RECIPE = new RegExp(`(?:編號|邊號|變號|編好|號碼)(${NUM})|(?:煮|做|打開|開)(?:第)?(${NUM})號`);
+  const RE_STEP_DONE = new RegExp(`(?:步驟|步奏|部驟|步走|第)(${NUM})(?:步|個步驟)?(?:已經|已)?(?:完成|做完|好了|ok)|(?:完成|做完)(?:步驟|步奏|第)(${NUM})`, 'i');
+
   function parseCommand(s) {
     s = s.replace(/[\s,，、.。!！?？]/g, '');
     if (!s) return null;
-    if (/知道了|關鈴|關掉鈴|停止鈴|鈴聲/.test(s)) return 'ack';
-    if (/(加|多)(一|1)分/.test(s)) return 'plus';
-    if (/下一步|完成|做好了/.test(s)) return 'next';
-    if (/繼續/.test(s)) return 'resume';
-    if (/開啟|開始|啟動|打開|開計時|開時間/.test(s)) return 'start';
-    if (/關閉|暫停|停止|關掉|停/.test(s)) return 'stop';
+    if (/知道了|關鈴|關掉鈴|停止鈴|鈴聲/.test(s)) return { type: 'ack' };
+    let m = s.match(RE_RECIPE);
+    if (m) return { type: 'open', n: toNum(m[1] || m[2]) };
+    if (/(回|返回|回到).*(列表|首頁|食譜)|全部食譜/.test(s)) return { type: 'list' };
+    m = s.match(RE_STEP_DONE);
+    if (m) return { type: 'done', n: toNum(m[1] || m[2]) };
+    // 直接說菜名：「我要煮冷凍牛排」
+    if (/煮|做|打開|開/.test(s)) {
+      const r = RECIPES.find((x) => s.includes(x.title.replace(/\s/g, '')));
+      if (r) return { type: 'open', n: RECIPES.indexOf(r) };
+    }
+    if (/(加|多)(一|1)分/.test(s)) return { type: 'plus' };
+    if (/下一步|完成|做好了/.test(s)) return { type: 'next' };
+    if (/繼續/.test(s)) return { type: 'resume' };
+    if (/開啟|開始|啟動|打開|開計時|開時間/.test(s)) return { type: 'start' };
+    if (/關閉|暫停|停止|關掉|停/.test(s)) return { type: 'stop' };
     return null;
+  }
+
+  // 完成第 i 步，帶到下一個還沒完成的步驟；下一步有計時就直接開始
+  function completeAndNext(r, i) {
+    const t = S(r).steps[i];
+    if (t.status === 'running' || t.status === 'paused' || t.status === 'finished') {
+      // 提早做完：把這一步的計時收掉，不要之後又響
+      const base = baseMs(r, i);
+      Object.assign(t, { total: base, left: base, endAt: 0, status: 'idle', cue: 0 });
+      dismissAlarmFor(r, i);
+    }
+    t.done = true;
+    const st = S(r).steps;
+    // 做完第 i 步代表前面也做完了；正在跑或暫停的計時不動（可能是同時進行的）
+    for (let k = 0; k < i; k++) {
+      if (!st[k].done && st[k].status === 'idle') {
+        st[k].done = true;
+        if (r === current) updateStep(k);
+      }
+    }
+    commit(r, i);
+    let next = -1;
+    for (let k = i + 1; k < st.length; k++) {
+      if (!st[k].done) {
+        next = k;
+        break;
+      }
+    }
+    if (next === -1) return `✓ 完成：${r.steps[i].title}・全部完成，開動吧！`;
+    if (r === current && ui[next]) ui[next].card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const nt = r.steps[next];
+    if (nt.seconds && st[next].status !== 'running') {
+      start(r, next);
+      return `✓ 完成步驟 ${i + 1}・▶ 開始 ${next + 1}. ${nt.title}`;
+    }
+    return `✓ 完成步驟 ${i + 1}・下一步：${next + 1}. ${nt.title}`;
   }
 
   function setVoiceState(state, text) {
@@ -701,7 +769,25 @@
 
   function runCommand(cmd) {
     const name = (x) => x.r.steps[x.i].title;
-    switch (cmd) {
+    switch (cmd.type) {
+      case 'open': {
+        const r = RECIPES[cmd.n];
+        if (!r) return report(`沒有編號 ${Number.isNaN(cmd.n) ? '' : cmd.n} 的食譜（目前是 0～${RECIPES.length - 1}）`, false);
+        if (r !== current) location.hash = encodeURIComponent(r.id);
+        return report(`📖 編號 ${cmd.n}：${r.title}`);
+      }
+
+      case 'list':
+        if (current) location.hash = '';
+        return report('回到食譜列表');
+
+      case 'done': {
+        if (!current) return report('先打開一道食譜', false);
+        const i = cmd.n - 1; // 畫面上的步驟從 1 開始
+        if (!(i >= 0 && i < current.steps.length)) return report(`這道菜只有 ${current.steps.length} 個步驟`, false);
+        return report(completeAndNext(current, i));
+      }
+
       case 'ack':
         if (!alarmEl.hidden) {
           ackAlarm();
@@ -759,8 +845,7 @@
         if (!current) return report('先打開一道食譜', false);
         const i = curIdx(current);
         if (i === -1) return report('已經全部完成了', false);
-        toggleDone(current, i);
-        return report(`✓ 完成：${current.steps[i].title}`);
+        return report(completeAndNext(current, i));
       }
     }
   }

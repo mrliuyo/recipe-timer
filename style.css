@@ -119,6 +119,9 @@ body.voice-on .bigmode { padding-bottom: calc(118px + env(safe-area-inset-bottom
 .big-next { background: var(--ok-soft); color: var(--ink); border: 3px solid var(--ok); }
 .big-timer { background: var(--accent); color: var(--accent-ink); border: 3px solid var(--accent); }
 .big-timer[data-status="running"] { background: var(--surface); color: var(--accent); }
+.big-timer[data-mode="reset"] { background: var(--surface); color: var(--ink); border: 3px solid var(--ink2); }
+.big-timer[data-mode="reset-armed"] { background: var(--gold); color: #2b2420; border: 3px solid var(--gold); }
+.big-timer[data-mode^="reset"] .bz-digits { font-size: clamp(3rem, 14vw, 5rem); }
 .big-timer:disabled { background: var(--surface); color: var(--ink2); border: 3px dashed var(--line); cursor: default; }
 .bz-kicker { font-size: .95rem; font-weight: 700; color: var(--ok); }
 .bz-title { font-size: clamp(1.5rem, 7vw, 2.2rem); font-weight: 800; line-height: 1.2; }

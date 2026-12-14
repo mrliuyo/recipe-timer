@@ -370,20 +370,35 @@
     all.type = 'button';
     all.addEventListener('click', () => {
       if (!confirm(`「${r.title}」全部重來？計時和勾選都會清掉。`)) return;
-      localStorage.removeItem(key(r));
-      for (let k = alarmQueue.length - 1; k >= 0; k--) if (alarmQueue[k].r === r) alarmQueue.splice(k, 1);
-      if (alarmQueue.length) showAlarm();
-      else hideAlarm();
-      states[r.id] = loadState(r);
-      renderRecipe();
-      updateChrome();
-      syncWakeLock();
+      resetRecipe(r);
     });
     foot.append(all);
     app.append(foot);
 
     r.steps.forEach((_, i) => updateStep(i));
     updateCurrent();
+  }
+
+  // 整道菜重來：清掉計時、勾選、提醒，回到步驟 1
+  function resetRecipe(r) {
+    try {
+      localStorage.removeItem(key(r));
+    } catch (e) {
+      /* 忽略 */
+    }
+    for (let k = alarmQueue.length - 1; k >= 0; k--) if (alarmQueue[k].r === r) alarmQueue.splice(k, 1);
+    if (alarmQueue.length) showAlarm();
+    else hideAlarm();
+    states[r.id] = loadState(r);
+    if (r === current) {
+      renderRecipe();
+      window.scrollTo(0, 0);
+    } else if (!current) {
+      updateList();
+    }
+    updateChrome();
+    updateBig();
+    syncWakeLock();
   }
 
   function updateStep(i, now = Date.now()) {
@@ -1011,6 +1026,7 @@
     bigOn = false;
   }
   let bigLast = 0; // 上次點擊時間：700ms 內的第二下不算，避免手肘連點
+  let resetArmedUntil = 0; // 重置按過第一下後，在這個時間前再點一次才會真的重置
 
   const setText = (id, s) => {
     const n = $big(id);
@@ -1051,16 +1067,23 @@
     );
     setText('bigOthers', others.length ? '⏱ ' + others.join('、') : '');
 
+    // 下半部在「沒有計時、而且是最後一步或全部完成」時改成重置按鈕
+    const showReset = () => {
+      const armed = now < resetArmedUntil;
+      bigTimer.disabled = false;
+      bigTimer.dataset.mode = armed ? 'reset-armed' : 'reset';
+      bigTimer.dataset.status = 'idle';
+      setText('bigDigits', '↺');
+      setText('bigCue', armed ? '' : '計時和勾選都會清掉，回到步驟 1');
+      setText('bigTimerLabel', armed ? '再點一次確認重置' : '點下半部：重新開始這道菜');
+    };
+
     if (i === -1) {
       setText('bigStepNo', '全部完成');
       setText('bigStepTitle', '可以開動了！');
       setText('bigStepText', '');
-      setText('bigNextLabel', '點這裡回到食譜列表');
-      bigTimer.disabled = true;
-      bigTimer.dataset.status = 'idle';
-      setText('bigDigits', '');
-      setText('bigCue', '');
-      setText('bigTimerLabel', '');
+      setText('bigNextLabel', '點上半部：回到食譜列表');
+      showReset();
       return;
     }
 
@@ -1073,12 +1096,16 @@
 
     if (step.seconds) {
       bigTimer.disabled = false;
+      bigTimer.dataset.mode = 'timer';
       bigTimer.dataset.status = t.status;
       setText('bigDigits', t.status === 'finished' ? '時間到' : fmt(remaining(t, now)));
       setText('bigCue', (ui[i] && ui[i].cueEl && !ui[i].cueEl.hidden && ui[i].cueEl.textContent) || (step.range ? `原食譜：${step.range}` : ''));
       setText('bigTimerLabel', { idle: '點下半部：▶ 開始計時', running: '點下半部：⏸ 暫停', paused: '點下半部：▶ 繼續', finished: '點下半部：▶ 再計一次' }[t.status]);
+    } else if (i === st.length - 1) {
+      showReset();
     } else {
       bigTimer.disabled = true;
+      bigTimer.dataset.mode = 'none';
       bigTimer.dataset.status = 'idle';
       setText('bigDigits', '');
       setText('bigCue', '');
@@ -1115,6 +1142,20 @@
     bigTap(bigTimer, () => {
       const r = current;
       if (!r) return;
+      const mode = bigTimer.dataset.mode;
+      if (mode === 'reset' || mode === 'reset-armed') {
+        // 重置要點兩下：第一下只是「準備」，4 秒內再點一次才真的清掉，避免手肘誤觸
+        if (Date.now() < resetArmedUntil) {
+          resetArmedUntil = 0;
+          resetRecipe(r);
+          toast(`↺ 已重置「${r.title}」，從步驟 1 開始`);
+          confirmTone();
+        } else {
+          resetArmedUntil = Date.now() + 4000;
+          updateBig();
+        }
+        return;
+      }
       const i = S(r).steps.findIndex((s) => !s.done);
       if (i === -1 || !r.steps[i].seconds) return;
       if (S(r).steps[i].status === 'running') pause(r, i);

@@ -611,7 +611,8 @@
   async function syncWakeLock() {
     if (!('wakeLock' in navigator) || wakeBusy) return;
     const anyRunning = RECIPES.some((r) => S(r).steps.some((s) => s.status === 'running'));
-    const need = anyRunning && document.visibilityState === 'visible';
+    // 語音開著時網頁必須在畫面上才聽得到，所以也讓螢幕保持亮著
+    const need = (anyRunning || voiceOn) && document.visibilityState === 'visible';
     wakeBusy = true;
     try {
       if (need && !wake) {
@@ -633,7 +634,260 @@
   document.addEventListener('visibilitychange', () => {
     tick();
     syncWakeLock();
+    if (document.visibilityState === 'visible') resumeVoice();
   });
+
+  // ---------- 語音控制 ----------
+  // 先說喚醒詞「hi mr1」，8 秒內說指令；也可以一口氣說「hi mr one 開啟時間」。
+  // 用瀏覽器內建的語音辨識（Chrome / Safari），聲音會送到 Google / Apple 伺服器辨識。
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const voiceBtn = document.getElementById('voiceBtn');
+  const voiceLabel = document.getElementById('voiceLabel');
+  const voiceBar = document.getElementById('voiceBar');
+  const voiceStateEl = document.getElementById('voiceState');
+  const voiceHeard = document.getElementById('voiceHeard');
+  let rec = null;
+  let voiceOn = false;
+  let awakeUntil = 0;
+  let restartTimer = 0;
+  let restartDelay = 250;
+
+  // ⚠ 「hi mr1」會被辨識成各種樣子：Hi MR1、hi mr one、嗨 MR 一、嘿 mister 1、Hi Mr.1…
+  // 所以喚醒詞用寬鬆比對；「1」可省略，避免後半被聽漏就整句失效。
+  const WAKE = /(?:hi|hey|high|嗨|嘿|海|黑|害)\s*[,，、.。!！]?\s*(?:m\s*\.?\s*r|mister|密斯特|密司特|蜜絲特)\s*\.?\s*(?:1|one|won|wan|一|萬|王|玩|旺)?/i;
+  const AWAKE_MS = 8000;
+
+  function parseCommand(s) {
+    s = s.replace(/[\s,，、.。!！?？]/g, '');
+    if (!s) return null;
+    if (/知道了|關鈴|關掉鈴|停止鈴|鈴聲/.test(s)) return 'ack';
+    if (/(加|多)(一|1)分/.test(s)) return 'plus';
+    if (/下一步|完成|做好了/.test(s)) return 'next';
+    if (/繼續/.test(s)) return 'resume';
+    if (/開啟|開始|啟動|打開|開計時|開時間/.test(s)) return 'start';
+    if (/關閉|暫停|停止|關掉|停/.test(s)) return 'stop';
+    return null;
+  }
+
+  function setVoiceState(state, text) {
+    voiceBar.dataset.state = state;
+    voiceStateEl.textContent =
+      text || { listening: '聆聽中・先說「hi mr1」', awake: '我在聽，請說指令…', paused: '暫停聆聽（回到這個頁面會繼續）' }[state] || '';
+  }
+
+  const confirmTone = () => tone([1175, 1568], 0.1, 0.1, 'sine', 0.25);
+  function report(msg, ok = true) {
+    toast(msg);
+    if (ok) confirmTone();
+  }
+
+  const curIdx = (r) => S(r).steps.findIndex((s) => !s.done);
+
+  // 找計時：先找目前這道菜，找不到再找其他道菜；有好幾個就挑最快到的
+  function findTimer(status) {
+    const pick = (rs) => {
+      let best = null;
+      rs.forEach((r) =>
+        S(r).steps.forEach((t, i) => {
+          if (t.status !== status) return;
+          const left = remaining(t);
+          if (!best || left < best.left) best = { r, i, left };
+        })
+      );
+      return best;
+    };
+    return (current && pick([current])) || pick(RECIPES);
+  }
+
+  function runCommand(cmd) {
+    const name = (x) => x.r.steps[x.i].title;
+    switch (cmd) {
+      case 'ack':
+        if (!alarmEl.hidden) {
+          ackAlarm();
+          return report('已關掉提醒');
+        }
+        return report('現在沒有在響', false);
+
+      case 'stop': {
+        if (!alarmEl.hidden) {
+          ackAlarm();
+          return report('已關掉提醒');
+        }
+        const x = findTimer('running');
+        if (!x) return report('沒有在跑的計時', false);
+        pause(x.r, x.i);
+        return report(`⏸ 暫停：${name(x)}`);
+      }
+
+      case 'resume': {
+        const x = findTimer('paused');
+        if (!x) return report('沒有暫停中的計時', false);
+        start(x.r, x.i);
+        return report(`▶ 繼續：${name(x)}`);
+      }
+
+      case 'start': {
+        if (!current) return report('先打開一道食譜', false);
+        const st = S(current).steps;
+        const from = Math.max(0, curIdx(current));
+        // 目前這一步有計時就用它；沒有就往後找第一個還沒開始的計時步驟
+        let i = -1;
+        for (let k = from; k < st.length; k++) {
+          if (current.steps[k].seconds && !st[k].done && st[k].status !== 'running') {
+            i = k;
+            break;
+          }
+        }
+        if (i === -1) {
+          const x = findTimer('running');
+          return report(x ? `已經在計時：${name(x)}` : '後面沒有要計時的步驟', false);
+        }
+        start(current, i);
+        ui[i] && ui[i].card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return report(`▶ 開始：${current.steps[i].title}`);
+      }
+
+      case 'plus': {
+        const x = findTimer('running') || findTimer('paused') || (alarmQueue[0] && { r: alarmQueue[0].r, i: alarmQueue[0].i });
+        if (!x) return report('沒有可以加時間的計時', false);
+        addMinute(x.r, x.i);
+        return report(`+1 分：${name(x)}`);
+      }
+
+      case 'next': {
+        if (!current) return report('先打開一道食譜', false);
+        const i = curIdx(current);
+        if (i === -1) return report('已經全部完成了', false);
+        toggleDone(current, i);
+        return report(`✓ 完成：${current.steps[i].title}`);
+      }
+    }
+  }
+
+  function handleSpeech(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return;
+    voiceHeard.textContent = '聽到：' + text;
+    const now = Date.now();
+    const m = text.match(WAKE);
+    let rest = text;
+    if (m) {
+      awakeUntil = now + AWAKE_MS;
+      rest = text.slice(m.index + m[0].length);
+    }
+    if (now > awakeUntil) return; // 沒先喊喚醒詞：不理，避免聊天或電視聲誤觸
+    const cmd = parseCommand(rest);
+    if (!cmd) {
+      if (m && !rest.replace(/[\s,，、.。!！]/g, '')) {
+        chime();
+        setVoiceState('awake');
+      } else {
+        report('沒聽懂：' + rest.trim(), false);
+      }
+      return;
+    }
+    awakeUntil = 0;
+    setVoiceState('listening');
+    unlockAudio();
+    runCommand(cmd);
+  }
+
+  function startRec() {
+    clearTimeout(restartTimer);
+    if (!voiceOn || !rec || document.visibilityState !== 'visible') return;
+    try {
+      rec.start();
+    } catch (e) {
+      /* 已經在聽（InvalidStateError）就不用管 */
+    }
+  }
+
+  function startVoice() {
+    if (!SR) return;
+    unlockAudio();
+    rec = new SR();
+    rec.lang = 'zh-TW';
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (e) => {
+      restartDelay = 250;
+      for (let k = e.resultIndex; k < e.results.length; k++) {
+        if (e.results[k].isFinal) handleSpeech(e.results[k][0].transcript);
+      }
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        stopVoice();
+        toast('沒有麥克風權限：請在瀏覽器設定允許這個網站使用麥克風');
+      } else if (e.error === 'audio-capture') {
+        stopVoice();
+        toast('找不到麥克風');
+      } else if (e.error === 'network') {
+        restartDelay = 3000;
+        setVoiceState('paused', '語音辨識需要網路，稍後重試…');
+      }
+      // no-speech、aborted：安靜太久或被打斷，onend 會自動重啟
+    };
+    rec.onstart = () => setVoiceState(awakeUntil > Date.now() ? 'awake' : 'listening');
+    // ⚠ Chrome 安靜一陣子、iPhone Safari 不定時都會自己停止聆聽，所以結束就重新啟動
+    rec.onend = () => {
+      if (!voiceOn) return;
+      if (document.visibilityState !== 'visible') return setVoiceState('paused');
+      restartTimer = setTimeout(startRec, restartDelay);
+    };
+    voiceOn = true;
+    document.body.classList.add('voice-on');
+    voiceBtn.setAttribute('aria-pressed', 'true');
+    voiceLabel.textContent = '語音開';
+    voiceBar.hidden = false;
+    voiceHeard.textContent = '';
+    setVoiceState('listening', '啟動中…');
+    startRec();
+    syncWakeLock();
+  }
+
+  function stopVoice() {
+    voiceOn = false;
+    awakeUntil = 0;
+    clearTimeout(restartTimer);
+    if (rec) {
+      rec.onend = null;
+      try {
+        rec.abort();
+      } catch (e) {
+        /* 忽略 */
+      }
+      rec = null;
+    }
+    document.body.classList.remove('voice-on');
+    voiceBtn.setAttribute('aria-pressed', 'false');
+    voiceLabel.textContent = '語音';
+    voiceBar.hidden = true;
+    syncWakeLock();
+  }
+
+  function resumeVoice() {
+    if (voiceOn) startRec();
+  }
+
+  // 喚醒後 8 秒沒說指令就回到等待喚醒詞
+  setInterval(() => {
+    if (voiceOn && awakeUntil && Date.now() > awakeUntil) {
+      awakeUntil = 0;
+      setVoiceState('listening');
+    }
+  }, 500);
+
+  if (!SR) {
+    voiceBtn.disabled = true;
+    voiceBtn.title = '這個瀏覽器不支援語音辨識，請用 Chrome 或 Safari';
+  }
+  voiceBtn.addEventListener('click', () => (voiceOn ? stopVoice() : startVoice()));
+
+  // 給測試用：在主控台輸入 recipeTimerVoice.hear('hi mr one 開啟時間') 模擬說話
+  window.recipeTimerVoice = { hear: handleSpeech };
 
   // ---------- 啟動 ----------
   RECIPES.forEach(S); // 先把每道菜的狀態讀進來，關頁期間到時的計時會在第一次 tick 時響

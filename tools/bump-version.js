@@ -13,8 +13,9 @@ fs.writeFileSync(path.join(root, 'version.txt'), version + '\n');
 
 const appPath = path.join(root, 'app.js');
 const app = fs.readFileSync(appPath, 'utf8');
-const app2 = app.replace(/const APP_VERSION = '[^']*';/, `const APP_VERSION = '${version}';`);
-if (app2 === app) throw new Error('app.js 裡找不到 APP_VERSION');
+const RE_VER = /const APP_VERSION = '[^']*';/;
+if (!RE_VER.test(app)) throw new Error('app.js 裡找不到 APP_VERSION');
+const app2 = app.replace(RE_VER, `const APP_VERSION = '${version}';`);
 fs.writeFileSync(appPath, app2);
 
 const htmlPath = path.join(root, 'index.html');

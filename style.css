@@ -198,6 +198,17 @@ body.voice-on .bigmode { padding-bottom: calc(118px + env(safe-area-inset-bottom
 .ingredients input:checked ~ span { text-decoration: line-through; color: var(--ink2); }
 .notes { padding-left: 20px; color: var(--ink2); }
 
+/* 人數 */
+.serves { display: flex; align-items: center; gap: 10px; padding: 4px 0 2px; }
+.sv-label { font-weight: 600; margin-right: auto; }
+.sv-btn {
+  width: 44px; height: 44px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--accent-soft); color: var(--ink); font-size: 1.4rem; line-height: 1; cursor: pointer;
+}
+.sv-btn:disabled { opacity: .35; cursor: default; }
+.sv-val { min-width: 4.5em; text-align: center; font-weight: 700; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.sv-hint { margin: 2px 0 8px; color: var(--ink2); font-size: .85rem; }
+
 /* 步驟 */
 .sec-title { margin: 8px 0 10px; font-size: 1.1rem; }
 .step-list { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 12px; }

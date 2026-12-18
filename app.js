@@ -2,7 +2,7 @@
   'use strict';
 
   // 版本號：用 node tools/bump-version.js 更新，要和 version.txt 一致
-  const APP_VERSION = '20261214-2252';
+  const APP_VERSION = '20261218-1656';
   const RECIPES = window.RECIPES || [];
   const byId = Object.fromEntries(RECIPES.map((r) => [r.id, r]));
 
@@ -38,6 +38,64 @@
     return [h ? `${h} 小時` : '', m ? `${m} 分` : '', s ? `${s} 秒` : ''].filter(Boolean).join(' ') || '0 秒';
   };
   const timedSum = (r) => r.steps.reduce((a, s) => a + (s.seconds || 0), 0);
+
+  // ---------- 人數與份量換算 ----------
+  // 食譜的 serves 是原本的人數；畫面預設 1 人份，每道菜各自記住選的人數。
+  // 材料的 amount 會自動換算（fixed 的不換）；文字裡用 {5 g} 包起來的份量也會換算。
+  const MAX_SERVES = 12;
+  const servesKey = (r) => 'recipe-timer:serves:' + r.id;
+  function getServes(r) {
+    let n = 1;
+    try { n = parseInt(localStorage.getItem(servesKey(r)), 10); } catch (e) {}
+    return n >= 1 && n <= MAX_SERVES ? n : 1;
+  }
+  function setServes(r, n) {
+    try { localStorage.setItem(servesKey(r), String(n)); } catch (e) {}
+  }
+  const factorOf = (r) => (r.serves ? getServes(r) / r.serves : 1);
+
+  const FRAC_IN = { '¼': 0.25, '½': 0.5, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 0.125 };
+  const FRAC_OUT = { 0.125: '⅛', 0.25: '¼', 0.375: '⅜', 0.5: '½', 0.625: '⅝', 0.75: '¾', 0.875: '⅞' };
+  function parseQty(s) {
+    const m = /^\s*(\d+(?:\.\d+)?)?\s*([¼½¾⅓⅔⅛])?\s*(.*)$/.exec(s);
+    if (!m || (!m[1] && !m[2])) return null;
+    return { n: (m[1] ? parseFloat(m[1]) : 0) + (m[2] ? FRAC_IN[m[2]] : 0), unit: m[3].trim() };
+  }
+  // 量成「整數＋分數符號」，例如 1¼、½
+  function fracText(n, step) {
+    const v = Math.max(step, Math.round(n / step) * step);
+    const whole = Math.floor(v + 1e-9);
+    const f = Math.round((v - whole) * 1000) / 1000;
+    return (whole ? String(whole) : '') + (f ? FRAC_OUT[f] : '');
+  }
+  function fmtQty(n, unit) {
+    let txt;
+    if (/^(g|克|公克|ml|毫升|cc|大卡|kcal)$/i.test(unit)) {
+      // 重量、容量、熱量：10 以上取整數，以下取到 0.5
+      txt = n >= 10 ? String(Math.round(n)) : String(Math.max(0.5, Math.round(n * 2) / 2));
+    } else if (/匙|杯/.test(unit)) {
+      // 量匙：取到 ¼，不到 ¼ 時取到 ⅛
+      txt = fracText(n, n < 0.25 ? 0.125 : 0.25);
+    } else {
+      // 片、顆、瓣、塊……：取到半個
+      txt = fracText(n, 0.5);
+    }
+    return unit ? `${txt} ${unit}` : txt;
+  }
+  function scaleAmount(r, amount, fixed) {
+    const f = factorOf(r);
+    if (fixed || f === 1) return amount;
+    const q = parseQty(amount);
+    return q ? fmtQty(q.n * f, q.unit) : amount;
+  }
+  const scaleText = (r, text) => (text == null ? text : String(text).replace(/\{([^}]+)\}/g, (_, q) => scaleAmount(r, q)));
+  // 畫面上跟著人數變的文字：改人數時只更新這些字，不重畫整頁（計時和捲動位置不受影響）
+  let scaled = [];
+  function sx(tag, cls, fn) {
+    const e = el(tag, cls, fn());
+    scaled.push({ e, fn });
+    return e;
+  }
 
   // ---------- 狀態 ----------
   // 每道食譜各自一份狀態，全部常駐在記憶體裡一起計時：
@@ -255,6 +313,7 @@
     app.replaceChildren();
     ui = [];
     listUi = {};
+    scaled = [];
 
     const back = el('a', 'back', '← 全部食譜');
     back.href = '#';
@@ -278,6 +337,39 @@
     const ing = el('details', 'panel');
     ing.open = true;
     ing.append(el('summary', '', '材料'));
+    if (r.serves) {
+      const row = el('div', 'serves');
+      row.append(el('span', 'sv-label', '人數'));
+      const minus = el('button', 'sv-btn', '−');
+      minus.type = 'button';
+      minus.setAttribute('aria-label', '少一人');
+      const val = el('span', 'sv-val');
+      val.setAttribute('aria-live', 'polite');
+      const plus = el('button', 'sv-btn', '+');
+      plus.type = 'button';
+      plus.setAttribute('aria-label', '多一人');
+      row.append(minus, val, plus);
+      const hint = el('p', 'sv-hint');
+      const show = () => {
+        const n = getServes(r);
+        val.textContent = `${n} 人份`;
+        minus.disabled = n <= 1;
+        plus.disabled = n >= MAX_SERVES;
+        hint.textContent = n === r.serves
+          ? '和原食譜的份量一樣。'
+          : `原食譜是 ${r.serves} 人份，材料已依人數換算。烹調時間不變，鍋子放不下就分批。`;
+        scaled.forEach((x) => { x.e.textContent = x.fn(); });
+        if (bigOn) updateBig();
+      };
+      const change = (d) => {
+        setServes(r, Math.min(MAX_SERVES, Math.max(1, getServes(r) + d)));
+        show();
+      };
+      minus.addEventListener('click', () => change(-1));
+      plus.addEventListener('click', () => change(1));
+      show();
+      ing.append(row, hint);
+    }
     const list = el('ul', 'ingredients');
     r.ingredients.forEach((it, i) => {
       const li = el('li');
@@ -290,8 +382,8 @@
         save(r);
       });
       const name = el('span', 'ing-name', it.name);
-      if (it.note) name.append(el('small', '', `（${it.note}）`));
-      lab.append(cb, name, el('span', 'ing-amt', it.amount));
+      if (it.note) name.append(el('small', '', `（${scaleText(r, it.note)}）`));
+      lab.append(cb, name, sx('span', 'ing-amt', () => scaleAmount(r, it.amount, it.fixed)));
       li.append(lab);
       list.append(li);
     });
@@ -314,9 +406,9 @@
         head.append(el('span', 'dur', step.range ? `${label(step.seconds)}（${step.range}）` : label(step.seconds)));
       }
       card.append(head);
-      card.append(el('p', 'step-text', step.text));
-      if (step.warn) card.append(el('p', 'tip warn', step.warn));
-      if (step.check) card.append(el('p', 'tip check', '熟度：' + step.check));
+      card.append(sx('p', 'step-text', () => scaleText(r, step.text)));
+      if (step.warn) card.append(sx('p', 'tip warn', () => scaleText(r, step.warn)));
+      if (step.check) card.append(sx('p', 'tip check', () => '熟度：' + scaleText(r, step.check)));
 
       const refs = { card };
       if (step.seconds) {
@@ -363,7 +455,7 @@
       notes.open = true;
       notes.append(el('summary', '', '備註'));
       const ul = el('ul', 'notes');
-      r.notes.forEach((n) => ul.append(el('li', '', n)));
+      r.notes.forEach((n) => ul.append(sx('li', '', () => scaleText(r, n))));
       notes.append(ul);
       app.append(notes);
     }
@@ -1094,7 +1186,7 @@
     const t = st[i];
     setText('bigStepNo', `步驟 ${i + 1} / ${r.steps.length}${step.optional ? '・可省略' : ''}`);
     setText('bigStepTitle', step.title);
-    setText('bigStepText', [step.text, step.warn && '⚠ ' + step.warn, step.check && '熟度：' + step.check].filter(Boolean).join('\n'));
+    setText('bigStepText', [scaleText(r, step.text), step.warn && '⚠ ' + scaleText(r, step.warn), step.check && '熟度：' + scaleText(r, step.check)].filter(Boolean).join('\n'));
     setText('bigNextLabel', '點上半部：✓ 完成，下一步');
 
     if (step.seconds) {
